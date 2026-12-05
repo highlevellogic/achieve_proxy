@@ -83,7 +83,7 @@ test('unchanged Achieve 2.2 handles HTTP alongside an attached CONNECT tunnel', 
     const server = achieve.listen(Number(process.env.PORT));
     assert.ok(server instanceof http.Server);
     assert.equal(server.listenerCount('connect'), 0);
-    proxy.attach(server);
+    proxy.attach(server, () => true);
     assert.equal(server.listenerCount('connect'), 1);
     server.once('listening', () => process.send({ ready: true, port: server.address().port }));
     server.once('error', error => { console.error(error); process.exit(1); });

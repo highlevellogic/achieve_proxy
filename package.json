@@ -1,10 +1,40 @@
 {
-  "name": "achieve_proxy",
-  "version": "0.1.0",
-  "description": "Standalone HTTP CONNECT tunneling for an existing Node HTTP server.",
+  "name": "achieve-proxy",
+  "version": "0.4.1",
+  "description": "A dependency-free HTTP CONNECT proxy for Node.js HTTP and HTTPS servers, with TCP tunneling and programmable authentication and authorization.",
   "main": "index.js",
-  "files": ["index.js", "README.md", "LICENSE"],
-  "scripts": {"test": "node --test"},
-  "engines": {"node": ">=22"},
-  "license": "MIT"
+  "files": [
+    "index.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/highlevellogic/achieve_proxy.git"
+  },
+  "homepage": "https://github.com/highlevellogic/achieve_proxy#readme",
+  "bugs": {
+    "url": "https://github.com/highlevellogic/achieve_proxy/issues"
+  },
+  "keywords": [
+    "http connect",
+    "http connect proxy",
+    "http proxy",
+    "https proxy",
+    "tcp tunneling",
+    "programmable proxy",
+    "proxy authentication",
+    "proxy authorization",
+    "connect proxy",
+    "nodejs",
+    "forward proxy",
+    "zero dependencies"
+  ]
 }

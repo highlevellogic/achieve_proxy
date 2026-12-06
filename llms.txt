@@ -1,0 +1,21 @@
+# achieve-proxy
+
+> A dependency-free HTTP/1.x CONNECT proxy for Node.js 22 or later. It attaches to a native Node.js HTTP or HTTPS server and relays TCP traffic through authorized tunnels.
+
+The application creates the server and controls authentication and destination permissions. See the README for examples, lifecycle behavior, and deployment guidance.
+
+## Documentation
+
+- [README](https://github.com/highlevellogic/achieve_proxy/blob/main/README.md): Authoritative usage, API, and security guidance.
+- [GitHub repository](https://github.com/highlevellogic/achieve_proxy): Source code and tests.
+- [npm package](https://www.npmjs.com/package/achieve-proxy): Installation and published versions.
+
+## Usage and scope
+
+- Load the module with CommonJS (`require('achieve-proxy')`) or ESM (`import proxy from 'achieve-proxy'`).
+- Call `proxy.attach(server, authorize)` on a native Node.js HTTP or HTTPS server. The authorization callback receives the request and a validated destination with `host` and `port`. Return literal `true` to allow a connection or return `proxy.authenticationRequired(challenge)` for a 407 response with `Proxy-Authenticate`. The callback may return a decision directly or through a Promise.
+- HTTP/2 CONNECT is outside the module's scope. achieve-proxy works without Achieve. With Achieve 3.1.5 or later, pass the native server returned by `listen()` or `slisten()` to `proxy.attach()`.
+
+## Security
+
+Use a restrictive destination allowlist and authenticate untrusted clients. Authorization runs before DNS resolution, so a hostname allowlist alone cannot enforce IP-level restrictions. Where address restrictions matter, use allowlisted IP literals or network egress controls. Apply suitable authorization deadlines, socket limits, and shutdown policies in the application or infrastructure.

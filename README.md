@@ -42,6 +42,25 @@ curl --noproxy "" --proxy http://127.0.0.1:8080 https://example.com
 
 The proxy establishes a TCP tunnel to the authorized destination. Your server can be dedicated to CONNECT or serve ordinary HTTP requests alongside tunnels.
 
+### Using achieve-proxy with Achieve
+
+Achieve is a ready-to-use Node.js HTTP server for static resources, routing, and JavaScript Servlets. With Achieve 3.1.5 or later, pass its native server to achieve-proxy to handle CONNECT authorization and tunneling independently.
+
+```javascript
+const achieve = require('achieve');
+const proxy = require('achieve-proxy');
+
+achieve.setAppPath('./public');
+
+const server = achieve.listen(8080);
+
+proxy.attach(server, (request, { host, port }) =>
+    host === 'example.com' && port === 443
+);
+```
+
+Create `public` in the directory where you run the example and put your ordinary web application there. The proxy permits CONNECT only to `example.com` on port 443.
+
 ## Authentication and authorization
 
 Achieve-proxy gives your application control over authentication and authorization. A single callback can implement anything from a simple destination allowlist to asynchronous, role-based access control integrated with existing security services.
@@ -191,6 +210,8 @@ Achieve-proxy integrates with your application's security and operational polici
 ## Integration
 
 Achieve-proxy works independently with native Node.js HTTP and HTTPS servers. It is part of the [Achieve project](https://highlevellogic.github.io/achieve/) and can connect clients to Achieve servers as well as other TCP services. The integration tests also cover attaching to Achieve 2.2.
+
+See [Using achieve-proxy with Achieve](#using-achieve-proxy-with-achieve) for the Achieve 3.1.5 attachment example.
 
 ## Development
 

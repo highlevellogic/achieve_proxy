@@ -1,0 +1,190 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>achieve-proxy</title><style>body{max-width:850px;margin:2rem auto;padding:0 24px;font:16px/1.6 system-ui,sans-serif;color:#24292f;background:#fff}h1,h2{line-height:1.3;border-bottom:1px solid #d8dee4;padding-bottom:.3em}h2{margin-top:1.8em}pre{overflow:auto;padding:16px;background:#f6f8fa;border-radius:6px;line-height:1.45}code{font-family:Consolas,monospace;font-size:.88em}p code,li code,td code{background:#eff1f3;padding:.15em .3em;border-radius:4px}table{border-collapse:collapse;width:100%}th,td{padding:8px 12px;border:1px solid #d0d7de;text-align:left}tr:nth-child(even){background:#f6f8fa}a{color:#0969da}li{margin:.4em 0}</style></head><body>
+<p><img src="https://highlevellogic.github.io/achieve/images/skyhigh1.jpg" alt="Achieve — High Level Logic Project" /></p>
+<h1 id="achieve-proxy">achieve-proxy</h1>
+<p><strong>An HTTP CONNECT proxy server module for Node.js.</strong></p>
+<p>Add HTTP CONNECT tunneling to a Node.js HTTP or HTTPS server with a single function call. Supports programmable authentication and authorization, with both synchronous and asynchronous callbacks.</p>
+<p>Lightweight and dependency-free. Requires Node.js 22 or later. This README describes achieve-proxy 0.4.3.</p>
+<p><a href="https://www.npmjs.com/package/achieve-proxy">achieve-proxy on npm</a></p>
+<h2 id="installation">Installation</h2>
+<pre><code class="language-sh">npm install achieve-proxy
+</code></pre>
+<h2 id="quick-start">Quick start</h2>
+<p>Create a proxy server that permits connections to example.com on port 443:</p>
+<pre><code class="language-js">const http = require('node:http');
+const proxy = require('achieve-proxy');
+
+const server = http.createServer((req, res) =&gt; {
+    res.writeHead(405, { Allow: 'CONNECT' });
+    res.end();
+});
+
+proxy.attach(server, (request, { host, port }) =&gt;
+    host === 'example.com' &amp;&amp; port === 443
+);
+
+server.listen(8080);
+</code></pre>
+<p>Save as <code>proxy.cjs</code> and run <code>node proxy.cjs</code>. Try it with curl:</p>
+<pre><code class="language-sh">curl --noproxy &quot;&quot; --proxy http://localhost:8080 https://example.com
+</code></pre>
+<p>The proxy establishes a TCP tunnel to the authorized destination. Your server can be dedicated to CONNECT or serve ordinary HTTP requests alongside tunnels.</p>
+<h3 id="using-achieve-proxy-with-achieve">Using achieve-proxy with Achieve</h3>
+<p><a href="https://www.npmjs.com/package/achieve-http-server">Achieve</a> is a ready-to-use Node.js HTTP server for static resources, routing, and JavaScript Servlets. With Achieve 3.1.5 or later, pass its native server to achieve-proxy to handle CONNECT authorization and tunneling independently. The same Achieve server is also available on npm as <a href="https://www.npmjs.com/package/achieve-http-server">achieve-http-server</a>.</p>
+<pre><code class="language-javascript">const achieve = require('achieve');
+const proxy = require('achieve-proxy');
+
+achieve.setAppPath('./public');
+
+const server = achieve.listen(8080);
+
+proxy.attach(server, (request, { host, port }) =&gt;
+    host === 'example.com' &amp;&amp; port === 443
+);
+</code></pre>
+<p>Create <code>public</code> in the directory where you run the example and put your ordinary web application there. The proxy permits CONNECT only to <code>example.com</code> on port 443.</p>
+<h2 id="authentication-and-authorization">Authentication and authorization</h2>
+<p>Achieve-proxy gives your application control over authentication and authorization. A single callback can implement anything from a simple destination allowlist to asynchronous, role-based access control integrated with existing security services.</p>
+<pre><code class="language-js">proxy.attach(server, async (request, destination) =&gt; {
+    const user = await authenticate(request);
+
+    if (!user)
+        return proxy.authenticationRequired('Basic realm=&quot;Proxy&quot;');
+
+    return isAuthorized(user.role, destination);
+});
+</code></pre>
+<p>This is an illustrative callback. Supply your own <code>authenticate()</code> and <code>isAuthorized()</code> functions. Achieve-proxy handles the CONNECT handshake, authentication challenge and tunnel. The callback can return a decision directly or through a Promise.</p>
+<h2 id="api">API</h2>
+<pre><code class="language-js">const detach = proxy.attach(server, authorize);
+</code></pre>
+<p>The application creates the server, configures TLS where applicable, and calls <code>listen()</code>. Attach before accepting traffic. A missing or invalid authorization function, unsupported server type, or existing CONNECT listener causes attachment to throw. Ordinary HTTP or HTTPS request handlers continue to work. The module handles HTTP/1.x CONNECT; HTTP/2 CONNECT is outside its scope.</p>
+<p>The proxy validates the CONNECT destination and relevant request headers before calling <code>authorize(request, destination)</code>. The first argument is the Node.js CONNECT request. The second is a copy of the validated destination, with a string <code>host</code> and numeric <code>port</code>. Editing the copy does not change the destination the proxy dials.</p>
+<p>Accepted authorities are <code>hostname:port</code>, <code>IPv4:port</code>, and <code>[IPv6]:port</code>. Hostnames use ASCII DNS labels, ports range from 1 to 65535, and IPv6 hosts are passed to the callback without brackets.</p>
+<p>Return a decision directly or resolve a Promise with the decision:</p>
+<ul>
+<li>Literal <code>true</code> permits an upstream connection. Pass <code>() =&gt; true</code> only when unrestricted access to every valid destination is intentional.</li>
+<li><code>false</code> and other unrecognized values deny access with 403.</li>
+<li>A decision from <code>proxy.authenticationRequired(challenge)</code> sends 407 with a <code>Proxy-Authenticate</code> header.</li>
+<li>A thrown exception or rejected Promise produces a generic 500 response.</li>
+</ul>
+<p><code>proxy.authenticationRequired(challenge)</code> accepts one valid ASCII HTTP authentication challenge, such as <code>Basic realm=&quot;Local proxy demo&quot;</code>, and returns an opaque decision. It does not send a response itself. Invalid challenges, including strings with header-injection characters, throw <code>TypeError</code>. The application chooses the scheme and implements credential validation and access policy.</p>
+<p>Call <code>detach()</code> to remove the proxy's CONNECT listener. Repeated calls are safe. Detachment leaves pending CONNECT requests, established tunnels, and the caller's ordinary request handlers in place.</p>
+<p>Use CommonJS (<code>require('achieve-proxy')</code>) or ES modules (<code>import proxy from 'achieve-proxy'</code>). Both use the same API.</p>
+<h2 id="https-proxy-example">HTTPS proxy example</h2>
+<p>For local testing, generate a certificate and key with OpenSSL. Use the certificate as a trust anchor in your test client and connect to <code>localhost</code>, the name in the certificate. For deployment, use TLS credentials appropriate for your server.</p>
+<pre><code class="language-sh">openssl req -x509 -newkey rsa:2048 -nodes -days 7 -keyout key.pem -out cert.pem -subj &quot;/CN=localhost&quot; -addext &quot;subjectAltName=DNS:localhost&quot;
+</code></pre>
+<p>Save as <code>https-proxy.mjs</code> next to the certificate and key, then run <code>node https-proxy.mjs</code>. Connect to the proxy over TLS at <code>localhost:9443</code> and send a CONNECT request for <code>localhost:9000</code>. Ordinary HTTPS requests return 404, leaving this server dedicated to tunneling.</p>
+<pre><code class="language-js">import { readFileSync } from 'node:fs';
+import https from 'node:https';
+import net from 'node:net';
+import proxy from 'achieve-proxy';
+
+net.createServer(socket =&gt; socket.pipe(socket)).listen(9000, 'localhost');
+
+const server = https.createServer({
+  key: readFileSync(new URL('./key.pem', import.meta.url)),
+  cert: readFileSync(new URL('./cert.pem', import.meta.url))
+}, (request, response) =&gt; {
+  response.writeHead(404);
+  response.end();
+});
+
+proxy.attach(server, (request, { host, port }) =&gt;
+  host === 'localhost' &amp;&amp; port === 9000
+);
+server.listen(9443);
+</code></pre>
+<p>HTTPS protects the client-to-proxy connection. The proxy opens a TCP connection to the destination and relays bytes. If the destination protocol requires TLS, the client negotiates it through the tunnel.</p>
+<h3 id="https-with-proxy-authentication">HTTPS with proxy authentication</h3>
+<p>To try Promise-based authorization, replace the <code>proxy.attach(...)</code> call in the HTTPS example with the code below. Set the <code>DEMO_PROXY_PASSWORD</code> environment variable before starting the server. Configure the client to use HTTP Basic proxy authentication with username <code>demo</code> and that password. Use these demo credentials only in an isolated test environment. The <code>async</code> callback returns a Promise, and an application can also await its own credential service inside the callback.</p>
+<pre><code class="language-js">const password = process.env.DEMO_PROXY_PASSWORD;
+if (!password) throw new Error('Set DEMO_PROXY_PASSWORD before starting the proxy');
+
+const credentials = 'Basic ' + Buffer.from('demo:' + password).toString('base64');
+const challenge = proxy.authenticationRequired('Basic realm=&quot;Local proxy demo&quot;');
+
+proxy.attach(server, async (request, { host, port }) =&gt; {
+  if (request.headers['proxy-authorization'] !== credentials) return challenge;
+  return host === 'localhost' &amp;&amp; port === 9000;
+});
+</code></pre>
+<p>Missing or invalid credentials produce a 407 challenge. Valid credentials permit only the echo destination. In an application, the callback can look up the caller's roles and apply destination permissions after authenticating the caller.</p>
+<h2 id="local-tcp-echo-example">Local TCP echo example</h2>
+<p>Stop the HTTPS example first if it is running. Stop this example before starting the HTTPS example, since both use port 9000. Save as <code>http-proxy.cjs</code> and run <code>node http-proxy.cjs</code>. The proxy permits only the local TCP echo server started by this example. Ordinary HTTP requests on port 8989 still use the request handler.</p>
+<pre><code class="language-js">const http = require('node:http');
+const net = require('node:net');
+const proxy = require('achieve-proxy');
+
+net.createServer(socket =&gt; socket.pipe(socket)).listen(9000, 'localhost');
+
+const server = http.createServer((request, response) =&gt; {
+  response.end('Ordinary HTTP request\n');
+});
+
+proxy.attach(server, (request, { host, port }) =&gt;
+  host === 'localhost' &amp;&amp; port === 9000
+);
+server.listen(8989);
+</code></pre>
+<p>A CONNECT request with authority <code>localhost:9000</code> opens the tunnel. After receiving <code>200 Connection Established</code>, send bytes over the same connection to receive them back.</p>
+<h2 id="connect-responses">CONNECT responses</h2>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>200 Connection Established</code></td>
+<td>The upstream TCP connection opened. Tunnel bytes follow the response headers.</td>
+</tr>
+<tr>
+<td><code>400 Bad Request</code></td>
+<td>The CONNECT destination, Host field, or request framing is invalid. The authorization callback is skipped.</td>
+</tr>
+<tr>
+<td><code>403 Forbidden</code></td>
+<td>The callback denied access or supplied an unrecognized decision.</td>
+</tr>
+<tr>
+<td><code>407 Proxy Authentication Required</code></td>
+<td>The callback supplied a challenge decision. The response includes <code>Proxy-Authenticate</code>.</td>
+</tr>
+<tr>
+<td><code>500 Internal Server Error</code></td>
+<td>Authorization threw or its Promise rejected. The response omits internal details.</td>
+</tr>
+<tr>
+<td><code>502 Bad Gateway</code></td>
+<td>The upstream connection failed before tunnel establishment.</td>
+</tr>
+</tbody>
+</table>
+<p>The proxy’s error responses have empty bodies and close the connection. Node.js may reject invalid HTTP before the CONNECT handler runs. After a successful handshake, socket failures close the tunnel rather than generating another HTTP response.</p>
+<h2 id="tunnel-lifecycle">Tunnel lifecycle</h2>
+<p>During pending authorization the client stream stays paused and no upstream connection is opened. On success, the proxy forwards any bytes received with the CONNECT request before streaming later data. It relays data in both directions with backpressure.</p>
+<p>A graceful client write-half close can leave the reply path open. While authorization is pending, the client can still receive a denial or, if authorized, a final reply from the destination. An observed socket error or full closure prevents a late authorization result from starting a connection. After establishment, TCP half-closes allow the other endpoint to finish replying. On full closure, the proxy attempts to forward outstanding data before closing the remaining connection. HTTPS shutdown also depends on the TLS version and peer. Half-close regressions cover plain TCP and TLS 1.3. See <a href="https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.6">CONNECT in RFC 9110</a> and <a href="https://www.rfc-editor.org/rfc/rfc8446.html#section-6.1">TLS 1.3 closure alerts</a>.</p>
+<h2 id="deployment-considerations">Deployment considerations</h2>
+<p>Achieve-proxy integrates with your application's security and operational policies.</p>
+<ul>
+<li><strong>Access control.</strong> Use restrictive destination policies and appropriate client authentication when accepting connections from untrusted clients. The examples omit the listener address, so the proxy can accept connections on non-loopback interfaces. Connecting to <code>localhost</code> does not limit who else can connect. Bind to a suitable interface or enforce access at the network boundary. HTTPS protects the client-to-proxy connection; client authentication is a separate concern.</li>
+<li><strong>Destination security.</strong> Authorization takes place before DNS resolution. A hostname decision does not establish which IP address will be dialed. Use allowlisted IP literals or enforce outbound network restrictions when access must be limited to specific addresses.</li>
+<li><strong>Resource management.</strong> Set authorization deadlines and cancel external lookups where supported. Pending Promises can retain resources indefinitely. Apply admission limits and connection, idle and shutdown deadlines through your application or infrastructure; the module imposes no such limits or cancellation signal of its own.</li>
+<li><strong>Server shutdown.</strong> Stop new admissions and track CONNECT client sockets. Allow tunnels to finish or close tracked sockets at a shutdown deadline. Detaching the handler or closing the listener alone does not drain existing tunnels.</li>
+</ul>
+<h2 id="integration">Integration</h2>
+<p>Achieve-proxy works independently with native Node.js HTTP and HTTPS servers. It is part of the <a href="https://highlevellogic.github.io/achieve/">Achieve project</a> and can connect clients to Achieve servers as well as other TCP services. The integration tests also cover attaching to Achieve 2.2.</p>
+<p>See <a href="#using-achieve-proxy-with-achieve">Using achieve-proxy with Achieve</a> for the Achieve 3.1.5 attachment example.</p>
+<h2 id="project-links">Project links</h2>
+<ul>
+<li><a href="https://highlevellogic.github.io/">High Level Logic homepage</a></li>
+<li><a href="https://github.com/highlevellogic/achieve_proxy">achieve-proxy on GitHub</a></li>
+<li><a href="https://www.npmjs.com/package/achieve-proxy">achieve-proxy on npm</a></li>
+<li><a href="https://highlevellogic.github.io/achieve/">Achieve documentation</a></li>
+</ul>
+<h2 id="development">Development</h2>
+<p>Run <code>npm test</code> from the repository. The suite includes standalone HTTP and HTTPS tests and an integration test against an external Achieve 2.2 checkout. Set <code>ACHIEVE_V2_PATH</code> to that checkout if it is not at the test's default local path. Achieve is used only by the integration test. The proxy suite has been verified on Node.js 22 and 24. The separate demonstration exercises all four HTTP and HTTPS proxy/destination combinations and curl proxy authentication with both synchronous and asynchronous callbacks.</p>
+</body></html>

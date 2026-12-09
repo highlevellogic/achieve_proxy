@@ -1,6 +1,6 @@
 {
   "name": "achieve-proxy",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "A dependency-free HTTP CONNECT proxy for Node.js HTTP and HTTPS servers, with TCP tunneling and programmable authentication and authorization.",
   "main": "index.js",
   "files": [

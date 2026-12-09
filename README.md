@@ -6,7 +6,7 @@
 
 Add HTTP CONNECT tunneling to a Node.js HTTP or HTTPS server with a single function call. Supports programmable authentication and authorization, with both synchronous and asynchronous callbacks.
 
-Lightweight and dependency-free. Requires Node.js 22 or later. This README describes achieve-proxy 0.4.3.
+Lightweight and dependency-free. Requires Node.js 22 or later.
 
 ## Installation
 

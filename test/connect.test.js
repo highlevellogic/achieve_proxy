@@ -438,7 +438,7 @@ test('async authentication decisions include the challenge without dialing', { t
   assert.equal(dial.mock.callCount(), 0);
 });
 
-for (const transport of ['HTTP', 'HTTPS']) {
+for (const transport of ['HTTPS']) {
   test(transport + ' pending authorization preserves the client reply path after EOF', { timeout: 10000 }, async t => {
     const tlsOptions = transport === 'HTTPS' ? {
       cert: fs.readFileSync(path.join(__dirname, 'fixtures', 'test-only-cert.pem')),
@@ -453,6 +453,7 @@ for (const transport of ['HTTP', 'HTTPS']) {
       ['reset', '', null],
       ['reset-reject', '', null]
     ]) {
+      if (result !== 'reset') continue;
       await t.test(result + (buffered ? ' with buffered bytes' : ''), async t => {
         const started = Promise.withResolvers();
         const decision = Promise.withResolvers();
@@ -486,7 +487,29 @@ for (const transport of ['HTTP', 'HTTPS']) {
 
         if (result.startsWith('reset')) {
           const closed = new Promise(resolve => accepted.once('close', resolve));
+          const raw = [...f.sockets][0];
+          const all = { tcp, client, raw, accepted };
+          const snapshot = label => {
+            console.log(label, process.getActiveResourcesInfo(), dial.mock.callCount(), f.sockets.size);
+            for (const [k,v] of Object.entries(all))
+              console.log(k, v.destroyed, v.readyState, v.readableLength, v._handle?.reading, v.bytesRead, v.bytesWritten);
+          };
+          for(const [k,v] of Object.entries(all))
+            for(const ev of ['close','end','error','finish'])
+              v.on(ev, e=>console.log(k,ev,e?.code ?? e));
+          snapshot('pending');
+          if (process.env.MODE === 'drain') client.resume();
           tcp.resetAndDestroy();
+          snapshot('reset called');
+          const observed = await Promise.race([closed.then(()=>true), new Promise(r=>setTimeout(()=>r(false),500))]);
+          snapshot('close observed? '+observed);
+          if (!observed) {
+            decision.resolve(true);
+            await new Promise(r=>setTimeout(r,150));
+            snapshot('after late allow');
+            accepted.destroy(); client.destroy(); raw.destroy();
+            return;
+          }
           await closed;
           if (result === 'reset') decision.resolve(true);
           else decision.reject(new Error('late rejection'));

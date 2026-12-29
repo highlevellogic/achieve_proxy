@@ -137,8 +137,8 @@ test('client EOF permits final upstream reply; sockets close', { timeout: 5000 }
   for (const transport of ['HTTP', 'HTTPS']) {
     await t.test(transport, async t => {
       const tlsOptions = transport === 'HTTPS' ? {
-        cert: fs.readFileSync(path.join(__dirname, 'fixtures', 'loopback-cert.pem')),
-        key: fs.readFileSync(path.join(__dirname, 'fixtures', 'loopback-key.pem')),
+        cert: fs.readFileSync(path.join(__dirname, 'fixtures', 'test-only-cert.pem')),
+        key: fs.readFileSync(path.join(__dirname, 'fixtures', 'test-only-key.pem')),
         minVersion: 'TLSv1.3'
       } : undefined;
       const f = await fixture(t, socket => {
@@ -272,8 +272,8 @@ test('attachment rejects missing and invalid authorization without adding a list
 });
 
 test('HTTPS and CONNECT coexist on an application-managed TLS server', { timeout: 5000 }, async t => {
-  const cert = fs.readFileSync(path.join(__dirname, 'fixtures', 'loopback-cert.pem'));
-  const key = fs.readFileSync(path.join(__dirname, 'fixtures', 'loopback-key.pem'));
+  const cert = fs.readFileSync(path.join(__dirname, 'fixtures', 'test-only-cert.pem'));
+  const key = fs.readFileSync(path.join(__dirname, 'fixtures', 'test-only-key.pem'));
   const f = await fixture(t, undefined, undefined, {
     authorize: (request, destination) => request.socket.encrypted === true && destination.host === '127.0.0.1',
     tlsOptions: { cert, key }
@@ -291,6 +291,45 @@ test('HTTPS and CONNECT coexist on an application-managed TLS server', { timeout
   socket.destroy();
 });
 
+
+test('HTTPS reaches a separate TLS origin through CONNECT and both legs close', { timeout: 5000 }, async t => {
+  const cert = fs.readFileSync(path.join(__dirname, 'fixtures', 'test-only-cert.pem'));
+  const key = fs.readFileSync(path.join(__dirname, 'fixtures', 'test-only-key.pem'));
+  const origin = https.createServer({ cert, key }, (req, res) => {
+    res.end(req.method + ' ' + req.url);
+  });
+  const server = http.createServer();
+  const sockets = new Set();
+  const closed = [origin, server].map(item => once(item, 'connection').then(([socket]) => {
+    sockets.add(socket);
+    return once(socket, 'close').then(() => sockets.delete(socket));
+  }));
+  t.after(async () => {
+    for (const socket of sockets) socket.destroy();
+    await Promise.all([origin, server].map(item => new Promise(resolve => item.close(resolve))));
+  });
+  const host = '127.0.0.1';
+  const port = await listen(origin);
+  proxy.attach(server, (req, target) => target.host === host && target.port === port);
+  const { socket, headers } = await tunnel(await listen(server), host + ':' + port);
+  t.after(() => socket.destroy());
+  assert.equal(headers, 'HTTP/1.1 200 Connection Established');
+
+  // Use only the established tunnel. The client must never dial the origin directly.
+  const agent = new https.Agent({ keepAlive: false });
+  t.after(() => agent.destroy());
+  agent.createConnection = () => tls.connect({ socket, host, ca: cert });
+  const request = https.get({ host, port, path: '/through-tunnel', agent });
+  const [response] = await once(request, 'response');
+  assert.equal(response.socket.authorized, true);
+  assert.equal(response.statusCode, 200);
+  let body = '';
+  for await (const chunk of response) body += chunk;
+  assert.equal(body, 'GET /through-tunnel');
+  assert.equal(response.complete, true);
+  await Promise.all(closed);
+  assert.equal(sockets.size, 0);
+});
 
 test('authentication challenges accept one scheme and reject malformed or unsafe values', () => {
   for (const challenge of ['Negotiate', 'Negotiate YWJjZA==', 'Basic realm="Company"',
@@ -402,8 +441,8 @@ test('async authentication decisions include the challenge without dialing', { t
 for (const transport of ['HTTP', 'HTTPS']) {
   test(transport + ' pending authorization preserves the client reply path after EOF', { timeout: 10000 }, async t => {
     const tlsOptions = transport === 'HTTPS' ? {
-      cert: fs.readFileSync(path.join(__dirname, 'fixtures', 'loopback-cert.pem')),
-      key: fs.readFileSync(path.join(__dirname, 'fixtures', 'loopback-key.pem')),
+      cert: fs.readFileSync(path.join(__dirname, 'fixtures', 'test-only-cert.pem')),
+      key: fs.readFileSync(path.join(__dirname, 'fixtures', 'test-only-key.pem')),
       minVersion: 'TLSv1.3'
     } : undefined;
     for (const [result, buffered, status] of [
@@ -439,6 +478,19 @@ for (const transport of ['HTTP', 'HTTPS']) {
         t.after(() => client.destroy());
         if (tlsOptions) await once(client, 'secureConnect');
 
+        if (tlsOptions && result.startsWith('reset')) {
+          // Finish a round trip before CONNECT. A reset racing TLS 1.3 post-handshake
+          // writes can surface as a readable EOF on Linux, which permits a reply.
+          client.write('GET / HTTP/1.1\r\nHost: localhost\r\n\r\n');
+          let reply = '';
+          for await (const chunk of client.iterator({ destroyOnReturn: false })) {
+            reply += chunk.toString();
+            if (reply.endsWith('\r\n\r\nordinary HTTPS')) break;
+          }
+          assert.match(reply, /^HTTP\/1\.1 200 OK\r\n/);
+          assert.ok(reply.endsWith('\r\n\r\nordinary HTTPS'));
+        }
+
         const dial = t.mock.method(net, 'connect');
         const authority = '127.0.0.1:' + f.destinationPort;
         client.write('CONNECT ' + authority + ' HTTP/1.1\r\nHost: ' + authority + '\r\n\r\n');
@@ -446,13 +498,16 @@ for (const transport of ['HTTP', 'HTTPS']) {
         assert.equal(accepted.isPaused(), true);
 
         if (result.startsWith('reset')) {
-          const closed = new Promise(resolve => accepted.once('close', resolve));
+          assert.equal(dial.mock.callCount(), 0);
+          const closed = [client, accepted].map(socket =>
+            new Promise(resolve => socket.once('close', resolve)));
           tcp.resetAndDestroy();
-          await closed;
+          await Promise.all(closed);
           if (result === 'reset') decision.resolve(true);
           else decision.reject(new Error('late rejection'));
           await new Promise(resolve => setImmediate(resolve));
           assert.equal(dial.mock.callCount(), 0);
+          assert.equal(connections, 0);
           return;
         }
 

@@ -222,4 +222,8 @@ See [Using achieve-proxy with Achieve](#using-achieve-proxy-with-achieve) for th
 
 ## Development
 
-Run `npm test` from the repository. The suite includes standalone HTTP and HTTPS tests and an integration test against an external Achieve 2.2 checkout. Set `ACHIEVE_V2_PATH` to that checkout if it is not at the test's default local path. Achieve is used only by the integration test. The proxy suite has been verified on Node.js 22 and 24. The separate demonstration exercises all four HTTP and HTTPS proxy/destination combinations and curl proxy authentication with both synchronous and asynchronous callbacks.
+Starting with 0.4.5, run `npm install` and `npm test` from the source archive or repository without an Achieve checkout. The default suite uses local servers and public, test-only TLS credentials. It verifies HTTPS through a CONNECT tunnel to a separate TLS destination. GitHub Actions runs the suite on Windows and Ubuntu with Node.js 22, 24 and 26.
+
+For the optional historical integration test, set `ACHIEVE_V2_PATH` to an external Achieve 2.2.0 checkout and run `npm run test:achieve-v2`.
+
+The separate demonstration exercises all four HTTP and HTTPS proxy/destination combinations and curl proxy authentication with both synchronous and asynchronous callbacks.

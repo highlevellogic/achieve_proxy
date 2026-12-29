@@ -14,7 +14,7 @@ jobs:
         with:
           node-version: 24
       - run: |
-          for mode in original drain; do
+          for mode in warm tickets buffer; do
             echo "$mode"
             MODE=$mode timeout 6s node --test --test-name-pattern='HTTPS pending authorization' test/connect.test.js || echo "exit $?"
           done

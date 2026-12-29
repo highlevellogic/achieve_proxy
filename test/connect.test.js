@@ -479,6 +479,12 @@ for (const transport of ['HTTPS']) {
         t.after(() => client.destroy());
         if (tlsOptions) await once(client, 'secureConnect');
 
+        if (process.env.MODE === 'warm') {
+          const reply = once(client, 'data');
+          client.write('GET / HTTP/1.1\r\nHost: localhost\r\n\r\n');
+          await reply;
+          client.pause();
+        }
         const dial = t.mock.method(net, 'connect');
         const authority = '127.0.0.1:' + f.destinationPort;
         client.write('CONNECT ' + authority + ' HTTP/1.1\r\nHost: ' + authority + '\r\n\r\n');
@@ -498,7 +504,12 @@ for (const transport of ['HTTPS']) {
             for(const ev of ['close','end','error','finish'])
               v.on(ev, e=>console.log(k,ev,e?.code ?? e));
           snapshot('pending');
-          if (process.env.MODE === 'drain') client.resume();
+          if (process.env.MODE === 'tickets') await new Promise(r=>setTimeout(r,150));
+          if (process.env.MODE === 'buffer') {
+            const readable = once(accepted,'readable');
+            client.write('pending');
+            await readable;
+          }
           tcp.resetAndDestroy();
           snapshot('reset called');
           const observed = await Promise.race([closed.then(()=>true), new Promise(r=>setTimeout(()=>r(false),500))]);

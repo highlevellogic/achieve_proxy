@@ -1,0 +1,3 @@
+# Keep the original local credentials out of public test archives.
+/loopback-key.pem
+/loopback-cert.pem

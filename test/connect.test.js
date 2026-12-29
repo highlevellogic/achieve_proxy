@@ -478,6 +478,19 @@ for (const transport of ['HTTP', 'HTTPS']) {
         t.after(() => client.destroy());
         if (tlsOptions) await once(client, 'secureConnect');
 
+        if (tlsOptions && result.startsWith('reset')) {
+          // Finish a round trip before CONNECT. A reset racing TLS 1.3 post-handshake
+          // writes can surface as a readable EOF on Linux, which permits a reply.
+          client.write('GET / HTTP/1.1\r\nHost: localhost\r\n\r\n');
+          let reply = '';
+          for await (const chunk of client.iterator({ destroyOnReturn: false })) {
+            reply += chunk.toString();
+            if (reply.endsWith('\r\n\r\nordinary HTTPS')) break;
+          }
+          assert.match(reply, /^HTTP\/1\.1 200 OK\r\n/);
+          assert.ok(reply.endsWith('\r\n\r\nordinary HTTPS'));
+        }
+
         const dial = t.mock.method(net, 'connect');
         const authority = '127.0.0.1:' + f.destinationPort;
         client.write('CONNECT ' + authority + ' HTTP/1.1\r\nHost: ' + authority + '\r\n\r\n');
@@ -485,13 +498,16 @@ for (const transport of ['HTTP', 'HTTPS']) {
         assert.equal(accepted.isPaused(), true);
 
         if (result.startsWith('reset')) {
-          const closed = new Promise(resolve => accepted.once('close', resolve));
+          assert.equal(dial.mock.callCount(), 0);
+          const closed = [client, accepted].map(socket =>
+            new Promise(resolve => socket.once('close', resolve)));
           tcp.resetAndDestroy();
-          await closed;
+          await Promise.all(closed);
           if (result === 'reset') decision.resolve(true);
           else decision.reject(new Error('late rejection'));
           await new Promise(resolve => setImmediate(resolve));
           assert.equal(dial.mock.callCount(), 0);
+          assert.equal(connections, 0);
           return;
         }
 
